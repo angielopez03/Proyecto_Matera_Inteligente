@@ -104,6 +104,7 @@ Sirve la carpeta `frontend/` usando **Live Server** en VS Code (necesario en `lo
 
 > **Nota para Live Server:** Configura `.vscode/settings.json` para ignorar archivos `*.db` y evitar que la página se recargue cada vez que SQLite guarde una medición.
 
+URL de la app desplegada: https://planttech-lmc.netlify.app
 ---
 
 ## 📡 Endpoints Principales de la API (v1)
