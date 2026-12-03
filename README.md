@@ -1,143 +1,164 @@
-# PlantTech: Matera Inteligente (Fase 2)
+# 🌱 PlantTech: Matera Inteligente
 
-PlantTech es una plataforma IoT orientada al cuidado de las plantas. Este núcleo de software se encarga de recibir lecturas de sensores de hardware (como el ESP32), procesarlas dinámicamente según la especie de la planta y ofrecer un diagnóstico en tiempo real al usuario mediante una interfaz web segura e interactiva.
+Plataforma IoT full-stack orientada al monitoreo y cuidado de plantas en tiempo real. El sistema recibe lecturas ambientales desde un microcontrolador **ESP32** (temperatura, humedad ambiental y luz), las evalúa dinámicamente según la especie de cada planta, transmite actualizaciones en vivo mediante **WebSockets** y motiva el cuidado diario a través de un sistema de **gamificación estilo Tamagotchi**.
 
-## Arquitectura del Software
+---
 
-Este proyecto implementa estrictamente **Arquitectura Hexagonal (Puertos y Adaptadores)**. 
-El corazón del sistema (Dominio y Casos de Uso) está completamente aislado de detalles técnicos. No depende de Flask, SQLAlchemy, ni de bases de datos específicas. La comunicación hacia el exterior se realiza mediante interfaces (`Protocol` en Python) inyectadas a través de un contenedor de dependencias.
+## ✨ Características Principales
 
-**Regla de Dependencias:**
+* **Monitoreo en tiempo real (WebSockets):** Las lecturas enviadas por el ESP32 actualizan automáticamente la colección de plantas, el detalle, el historial y el diagnóstico sin recargar la página.
+* **Vinculación segura mediante QR:** Emparejamiento en dos pasos con códigos temporales (`PT1:<id>:<codigo>`), credenciales hasheadas en el servidor y confirmación física obligatoria desde el botón `BOOT` del ESP32.
+* **Soporte multi-planta con un solo dispositivo:** Permite desvincular o reasignar el mismo ESP32 entre distintas plantas de tu colección, con recuperación automática al modo QR desde el firmware.
+* **Gamificación (Tamagotchi):**
+  * Carita y estado de ánimo dinámico según los sensores (`FELIZ`, `SOFOCADA`, `CON_FRIO`, `DORMIDA` en reposo nocturno, etc.).
+  * Sistema de experiencia (XP), niveles y etapas de evolución (*Semilla → Brote → Planta joven → Planta adulta → En floración*).
+  * Minijuego táctil con tope diario de XP para premiar la constancia sin reemplazar el cuidado real de la planta.
+* **Evaluación ambiental (DHT22 + LDR):** Rangos óptimos, alertas y recomendaciones adaptadas a **humedad relativa del ambiente**, temperatura e iluminación interior, incluyendo política de reposo nocturno.
+* **Interfaz Web Mobile-First:** Diseño adaptable con menú lateral (drawer) para navegar entre *Mis plantas*, *Añadir planta* y *Ajustes*.
+
+---
+
+## 🏛️ Arquitectura del Software
+
+El backend implementa **Arquitectura Hexagonal (Puertos y Adaptadores)**. El núcleo del negocio (**Dominio** y **Casos de Uso**) está completamente desacoplado de Flask, SQLAlchemy, JWT o detalles de hardware, comunicándose mediante interfaces (`Protocol` en Python) inyectadas desde un contenedor de dependencias.
+
 ```text
-Presentación (Flask/Web) → Aplicación (Casos de Uso) → Dominio (Reglas) ← Infraestructura (SQL/JWT/ESP32)
+Presentación (Flask REST + WebSockets) → Aplicación (Casos de Uso) → Dominio (Reglas) ← Infraestructura (SQL/CSV/JWT/ESP32)
 ```
 
-## Estructura del Proyecto
+---
+
+## 📁 Estructura del Proyecto
 
 ```text
 Arq_software_proyecto/
 ├── backend/
-│   ├── presentacion/      # Controladores REST (Flask), Autenticación JWT y DTOs
-│   ├── aplicacion/        # Casos de uso (orquestación: Login, Registrar, Consultar Historial)
-│   ├── dominio/           # Entidades dinámicas, valores, servicios de evaluación y puertos
-│   ├── infraestructura/   # Adaptadores (SQLAlchemy, PyJWT, Contenedor de Inyección)
-│   ├── app.py             # Configuración y punto de entrada de Flask
-│   ├── seed.py            # Script para poblar la base de datos inicial
+│   ├── aplicacion/        # Casos de uso (Login, Plantas, Mediciones, QR, Minijuego)
+│   ├── dominio/           # Entidades, objetos de valor, servicios de evaluación y gamificación
+│   ├── infraestructura/   # Adaptadores SQLAlchemy/CSV, seguridad (JWT/hasher), reloj y contenedor
+│   ├── presentacion/      # Controladores REST, WebSockets (/ws/mediciones), DTOs y validadores
+│   ├── tests/             # Pruebas unitarias y de integración (dominio, aplicación, API, WS, QR)
+│   ├── app.py             # Punto de entrada de la aplicación Flask
+│   ├── seed.py            # Script para inicializar especies, usuario y planta de prueba
+│   ├── Procfile           # Configuración de despliegue con Gunicorn (1 worker, 100 threads)
 │   └── requirements.txt   # Dependencias de Python
+├── firmware/
+│   ├── main.cpp           # Firmware ESP32 (DHT22, LDR, OLED SSD1306, QR, WiFiManager, HTTPS)
+│   ├── platformio.ini     # Configuración y librerías de PlatformIO
+│   └── diagram.json       # Esquema de conexiones para simulación
 ├── frontend/
-│   ├── js/                # Lógica JavaScript asíncrona (api.js, app.js)
-│   ├── styles.css         # Estilos mobile-first del cliente web
-│   └── index.html         # Cliente web estático
-├── simulador_esp32.py     # Script para simular el envío de datos del sensor IoT
-└── docs/                  # Documentos de arquitectura y diseño
+│   ├── js/                # Cliente asíncrono (config.js, api.js, app.js)
+│   ├── styles.css         # Estilos mobile-first y menú lateral
+│   └── index.html         # Aplicación web estática (SPA)
+├── simulador_esp32.py     # Simulador de lecturas IoT para pruebas locales sin hardware
+└── README.md
 ```
 
-## Requisitos del Sistema
-* Python 3.9+
-* Entorno virtual (venv)
-* Navegador Web moderno
+---
 
-## Guía de Ejecución Local
+## 🔌 Hardware y Montaje (ESP32)
 
-Para probar el flujo completo (Backend + Base de Datos + Simulador + Frontend), sigue estos pasos abriendo **tres terminales distintas**:
+| Componente | Pin ESP32 | Función |
+| :--- | :--- | :--- |
+| **OLED SSD1306 (I2C)** | `GPIO 21` (SDA) / `GPIO 22` (SCL) | Muestra lecturas, diagnósticos y el QR de vinculación. |
+| **Sensor DHT22** | `GPIO 4` | Mide temperatura (°C) y humedad ambiental (%). |
+| **Módulo LDR** | `GPIO 34` (ADC1) | Mide nivel aproximado de luz interior (lux). |
+| **Botón `BOOT`** | `GPIO 0` (integrado) | `3s` al arrancar: borra WiFi · `5s` encendido: modo QR · `2s` tras escanear: aprueba vínculo. |
 
-### 1. Levantar el Backend y la Base de Datos
-En la **Terminal 1**, prepara el entorno, puebla la base de datos de prueba y enciende el servidor:
+El firmware muestrea los sensores cada **2 segundos** y envía al backend el promedio de las muestras válidas cada **10 segundos**. Si una lectura del DHT22 falla (`NaN`), se excluye del promedio sin afectar los demás sensores.
+
+---
+
+## 🚀 Guía de Ejecución Local
+
+Para correr el entorno completo en desarrollo, abre tres terminales:
+
+### 1. Backend y Base de Datos (Terminal 1)
 ```bash
 cd backend
 python3 -m venv venv
 source venv/bin/activate   # En Windows: venv\Scripts\activate
 pip install -r requirements.txt
 
-# Poblar la base de datos con un usuario y una planta de prueba
+# Poblar la base de datos inicial (usuario de prueba y tabla de especies)
 python3 seed.py
 
-# Iniciar el servidor Flask
+# Iniciar servidor Flask + WebSockets
 python3 app.py
 ```
-*El servidor quedará disponible en `http://localhost:5000`.*
+El servidor quedará disponible en `http://localhost:5000`.
 
-El firmware de [firmware/main.cpp](./firmware/main.cpp) toma lecturas aproximadamente cada 2 segundos y envía al backend el promedio de las lecturas válidas acumuladas durante cada ventana de 10 segundos. Si una lectura del DHT22 falla, se excluye del promedio de ese sensor; temperatura y humedad se promedian usando sus propias muestras válidas.
+* **Credenciales de prueba (`seed.py`):** `prueba@planttech.com` / `12345`
+* **Persistencia de especies:** Configurada por defecto con `TIPO_PERSISTENCIA=SQL` (también soporta `CSV` leyendo `backend/infraestructura/persistencia/especies.csv`).
 
-### 2. Iniciar el Hardware Simulado
-En la **Terminal 2**, ejecuta el simulador que representa a la matera enviando mediciones de temperatura, humedad y luz:
-```bash
-# Desde la raíz del proyecto
-python3 simulador_esp32.py
-```
-*Envía una medición cada 5 segundos. La mayoría son normales (`201`, SALUDABLE); el simulador mezcla a propósito casos anómalos (`201`, CRITICO), lecturas defectuosas como texto o `null` (`400 VALOR_NO_NUMERICO`) y valores físicamente imposibles (`400 VALOR_FUERA_DE_RANGO_FISICO`), para que veas cómo reacciona el backend.*
+### 2. Hardware Real o Simulado (Terminal 2)
+* **Con ESP32 físico:** Compila y sube `firmware/main.cpp` usando **PlatformIO**. Si no hay red WiFi guardada, el ESP32 abrirá el portal cautivo `Matera-Setup` en `192.168.4.1`.
+* **Sin hardware (Simulador):**
+  ```bash
+  python3 simulador_esp32.py
+  ```
+  *(Envía lecturas cada 5 segundos mezclando casos saludables, críticos y errores intencionales para validar el manejo de excepciones).*
 
-### 3. Ejecutar el Frontend
-Sirve `frontend/index.html` con Live Server en VS Code para que el navegador permita usar la cámara desde `localhost`. El cliente usa `http://localhost:5000` al ejecutarse localmente y la URL de Railway en otros dominios. Para agregar una especie nueva, registra su perfil en la tabla de referencia.
-* *Nota:* Si utilizas la extensión "Live Server" de VS Code, asegúrate de configurar `.vscode/settings.json` para ignorar los cambios en `*.db`, de lo contrario, la página se recargará cada 5 segundos cuando el simulador guarde datos.
+### 3. Frontend (Terminal 3 / Live Server)
+Sirve la carpeta `frontend/` usando **Live Server** en VS Code (necesario en `localhost` o `HTTPS` para habilitar la cámara del navegador al escanear el QR). El cliente apunta automáticamente a `http://localhost:5000` en local y a Railway en producción.
 
-> **¿Ya tenías una base de datos de una versión anterior?** Vuelve a ejecutar `python3 seed.py`: no duplica nada, solo sincroniza los rangos de la especie "Cinta" con los límites físicos actuales (antes eran límites de tolerancia y rechazarían lecturas anómalas legítimas). Como alternativa, borra `backend/instance/matera.db` y siembra de nuevo.
+> **Nota para Live Server:** Configura `.vscode/settings.json` para ignorar archivos `*.db` y evitar que la página se recargue cada vez que SQLite guarde una medición.
 
-**Credenciales de prueba generadas por `seed.py`:**
-* **Email:** `prueba@planttech.com`
-* **Contraseña:** `12345`
+---
 
-## Endpoints Principales de la API (v1)
+## 📡 Endpoints Principales de la API (v1)
 
-| Método | Ruta | Protegido (JWT) | Descripción |
-|--------|------|-----------------|-------------|
-| POST | `/api/v1/usuarios/registro` | No | Registra un nuevo usuario en la plataforma. |
-| POST | `/api/v1/usuarios/login` | No | Autentica al usuario y devuelve el token JWT. |
-| GET | `/api/v1/plantas` | Sí | Lista las plantas del usuario con su última medición y diagnóstico. |
-| POST | `/api/v1/plantas` | Sí | Crea una planta asociada a una especie soportada. |
-| GET | `/api/v1/plantas/<id>` | Sí | Consulta el detalle de una planta propia y su última lectura. |
-| DELETE | `/api/v1/plantas/<id>` | Sí | Elimina una planta propia junto con su historial. |
-| POST | `/api/v1/plantas/<id>/dispositivo` | Sí | Inicia una vinculación temporal con el código escaneado del QR. |
-| GET/DELETE | `/api/v1/plantas/<id>/dispositivo/vinculaciones/<sesion>` | Sí | Consulta o cancela una solicitud de vinculación. |
-| POST | `/api/v1/dispositivos/<id>/vinculacion/preparar` | Token del dispositivo + código temporal | El ESP32 registra los hashes antes de mostrar el QR; puede repetirse con las mismas credenciales. |
-| POST | `/api/v1/dispositivos/<id>/vinculacion/confirmar` | Código + token del dispositivo; aprobación física para completar | El ESP32 confirma o consulta una solicitud preparada. |
-| POST | `/api/v1/dispositivos/<id>/mediciones` | Token de dispositivo | Endpoint para el ESP32. Registra lecturas de sensores (ver contrato abajo). |
-| GET | `/api/v1/plantas/<id>/historial` | Sí | Devuelve el historial de diagnósticos de una planta. |
-| GET | `/api/v1/especies` | No | Lista las especies soportadas y sus rangos de referencia. |
-| WebSocket | `/api/v1/ws/mediciones` | Sí (JWT) | Envía en vivo las mediciones aceptadas de las plantas del usuario. |
-| GET | `/health` | No | Verificación de disponibilidad del servicio. |
+| Método | Ruta | Autenticación | Descripción |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/usuarios/registro` | Pública | Registra un nuevo usuario. |
+| `POST` | `/api/v1/usuarios/login` | Pública | Autentica al usuario y retorna el token JWT. |
+| `GET` | `/api/v1/especies` | Pública | Lista las especies soportadas y sus rangos de referencia. |
+| `GET` / `POST` | `/api/v1/plantas` | JWT | Lista las plantas del usuario o crea una nueva. |
+| `GET` / `DELETE` | `/api/v1/plantas/<id>` | JWT | Consulta el detalle de una planta o la elimina con su historial. |
+| `GET` | `/api/v1/plantas/<id>/historial` | JWT | Devuelve el historial de mediciones y diagnósticos. |
+| `POST` | `/api/v1/plantas/<id>/minijuego` | JWT | Registra el puntaje del minijuego y otorga XP (con tope diario). |
+| `POST` | `/api/v1/plantas/<id>/dispositivo` | JWT | Reclama una sesión de vinculación leyendo el QR del ESP32. |
+| `GET` / `DELETE` | `/api/v1/plantas/<id>/dispositivo/vinculaciones/<sesion>` | JWT | Consulta o cancela una solicitud de vinculación pendiente. |
+| `DELETE` | `/api/v1/plantas/<id>/dispositivo` | JWT | Desvincula el ESP32 de la planta. |
+| `POST` | `/api/v1/dispositivos/<id>/vinculacion/preparar` | Token + Código | El ESP32 registra la sesión temporal antes de mostrar el QR. |
+| `POST` | `/api/v1/dispositivos/<id>/vinculacion/confirmar` | Token + Código + `BOOT` | El ESP32 consulta o aprueba físicamente la vinculación. |
+| `POST` | `/api/v1/dispositivos/<id>/mediciones` | Token de dispositivo | Recibe las lecturas de sensores del ESP32. |
+| `WS` | `/api/v1/ws/mediciones` | JWT (primer mensaje) | Transmite en vivo las mediciones aceptadas al propietario. |
+| `GET` | `/health` | Pública | Verificación de estado del servicio. |
 
-El frontend web es mobile-first e incluye bienvenida, registro/inicio de sesión, colección y detalle de plantas, historial, diagnóstico de la última medición y vinculación del ESP32 mediante escaneo de QR. Al llegar una medición aceptada, la colección, el detalle, el historial y el diagnóstico se actualizan sin recargar la página. Al eliminar una planta también se eliminan sus mediciones.
+---
 
-### Vinculación segura mediante QR
+## 🔒 Flujos Clave del Sistema
 
-El firmware genera y guarda en la memoria NVS del ESP32 un ID aleatorio y un token permanente únicos. Antes de mostrar el QR, el dispositivo envía por HTTPS su ID, el hash de su token permanente y el hash de un código temporal aleatorio; el servidor conserva la sesión durante cinco minutos. El QR solo contiene el ID y el código (`PT1:<id>:<codigo>`), nunca el token permanente. El usuario inicia sesión, selecciona una planta y escanea el QR desde la pantalla de conexión. La aplicación reclama la sesión preparada para esa planta, pero eso no vincula el dispositivo por sí solo: después de escanear, alguien debe mantener BOOT presionado durante dos segundos en el ESP32. Solo entonces el dispositivo confirma por HTTPS con su token permanente y el backend verifica ambos hashes antes de asociarlo a la planta.
-
-No se requiere pre-registrar manualmente los dispositivos: el primer contacto seguro crea automáticamente su sesión temporal. Al primer arranque, el firmware muestra el QR solo después de que el servidor confirme la preparación. Para iniciar una nueva vinculación en un dispositivo ya vinculado, mantén presionado BOOT durante cinco segundos mientras está encendido; después de escanear, vuelve a mantenerlo dos segundos para aprobar la solicitud. El firmware envía `X-Pairing-Approval: confirm` únicamente tras esa acción física, por lo que una foto del QR no basta para completar la vinculación. Si no se escanea, el código caduca a los cinco minutos y el ESP32 prepara uno nuevo. Para escanear desde la web, usa un navegador compatible con `BarcodeDetector` (Chrome o Edge actualizado) y abre la aplicación mediante HTTPS o `localhost`, con permiso de cámara.
-
-Los dispositivos ya vinculados que todavía usan el firmware anterior pueden seguir enviando mediciones. Para usar la vinculación QR deben actualizar el firmware; al hacerlo, el dispositivo genera credenciales nuevas y debe vincularse otra vez desde la aplicación.
-
-### Actualizaciones en vivo
-
-El navegador abre `ws://<servidor>/api/v1/ws/mediciones` (o `wss://` en HTTPS) y envía el JWT en el primer mensaje JSON, por ejemplo `{"token":"<JWT>"}`. Tras autenticarlo, el servidor solo envía al usuario propietario los eventos `{"tipo":"medicion","planta_id":1,"medicion":{...}}` correspondientes a mediciones que ya fueron guardadas. El cliente reconecta automáticamente si se interrumpe la conexión. Gunicorn se configura con 100 hilos para mantener conexiones WebSocket; el gestor de conexiones es local al proceso, por lo que la configuración actual debe ejecutarse con un solo worker.
+### Vinculación Segura mediante QR
+1. Al iniciar sin vínculo (o al mantener `BOOT` 5s), el ESP32 genera un `device_id` y un `device_token` único guardado en su memoria NVS (`Preferences`).
+2. Envía por HTTPS el hash del token y el hash de un código temporal de 5 minutos al backend (`/vinculacion/preparar`).
+3. La pantalla OLED dibuja el QR con el formato `PT1:<id>:<codigo>` (**nunca expone el token permanente**).
+4. El usuario escanea el QR desde la app (Chrome/Edge con `BarcodeDetector` sobre `HTTPS` o `localhost`) y aprueba físicamente manteniendo `BOOT` **2 segundos** en el ESP32.
+5. Si el dispositivo se desvincula desde la web, el backend rechaza la siguiente lectura (`401`/`404`) y el firmware limpia su estado local para volver a mostrar el QR automáticamente.
 
 ### Contrato de `POST /api/v1/dispositivos/<id>/mediciones`
+Requiere cabecera `X-Device-Token: <token>` y cuerpo JSON `{"valores": {"temperatura": 22.5, "humedad": 55.0, "luz": 800.0}}` (admite conjuntos parciales si algún sensor está desconectado).
 
-Cabecera `X-Device-Token: <token>` y cuerpo `{"valores": {"temperatura": 22, "humedad": 50, "luz": 800}}`.
-Puede enviarse un conjunto parcial de parámetros cuando solo hay algunos sensores conectados.
-Si falla cualquier regla sobre los valores enviados, no se guarda nada.
+| Situación | HTTP | Código `error` |
+| :--- | :---: | :--- |
+| Medición válida (se evalúa y guarda) | `201` | — |
+| Falta cabecera `X-Device-Token` | `401` | `AUTORIZACION_DENEGADA` |
+| Dispositivo no vinculado o token inválido | `401` | `DISPOSITIVO_NO_AUTORIZADO` |
+| Cuerpo inválido o `valores` vacío | `400` | `PARAMETRO_AUSENTE` |
+| Valor `null`, booleano, texto, `NaN` o infinito | `400` | `VALOR_NO_NUMERICO` |
+| Parámetro no definido para la especie | `400` | `PARAMETRO_DESCONOCIDO` |
+| Valor fuera de los límites físicos `[minimo, maximo]` | `400` | `VALOR_FUERA_DE_RANGO_FISICO` |
+| Error inesperado del servidor | `500` | `ERROR_INTERNO` |
 
-| Situación | HTTP | `error` |
-|---|---|---|
-| Medición válida (aunque la planta esté mal: se diagnostica) | 201 | — |
-| Falta la cabecera `X-Device-Token` | 401 | `AUTORIZACION_DENEGADA` |
-| Dispositivo inexistente **o** token incorrecto (misma respuesta a propósito, para no revelar qué dispositivos existen) | 401 | `DISPOSITIVO_NO_AUTORIZADO` |
-| Cuerpo que no es JSON, o sin objeto `valores` no vacío | 400 | `PARAMETRO_AUSENTE` |
-| Valor `null`, texto no numérico, booleano, `NaN` o infinito | 400 | `VALOR_NO_NUMERICO` |
-| Parámetro que la especie no define (p. ej. `ph`) | 400 | `PARAMETRO_DESCONOCIDO` |
-| Valor fuera de `[minimo, maximo]` del rango (físicamente imposible) | 400 | `VALOR_FUERA_DE_RANGO_FISICO` |
-| Error inesperado del servidor | 500 | `ERROR_INTERNO` |
+---
 
-Cada rango de referencia tiene cuatro límites: `minimo`/`maximo` son los **límites físicos** del parámetro (fuera de ellos la lectura se rechaza), y `optimo_min`/`optimo_max` son el rango ideal (fuera de él la planta queda BAJO/ALTO). Estado general: sin parámetros evaluables → `INDETERMINADO`; 0 fuera del óptimo → `SALUDABLE`; 1 → `EN_RIESGO`; 2 o más → `CRITICO`.
+## 🧪 Pruebas Automatizadas
 
-Persistencia de la tabla de referencia: variable `TIPO_PERSISTENCIA=SQL` (por defecto) o `CSV` (lee `backend/infraestructura/persistencia/especies.csv`).
-
-## Cómo ejecutar las pruebas (Testing)
+Las pruebas corren sobre bases de datos SQLite temporales en memoria/disco sin afectar `matera.db`, cubriendo dominio, casos de uso, adaptadores SQL/CSV, vinculación QR y WebSockets:
 
 ```bash
 cd backend
 source venv/bin/activate
-pytest
+pytest -v
 ```
-
-Las pruebas usan una base SQLite temporal por test (no tocan `matera.db`) y cubren dominio, casos de uso (con repositorios falsos), adaptadores SQL/CSV y los endpoints de punta a punta.
